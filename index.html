@@ -137,7 +137,6 @@ main{padding:14px 10px 40px}
 <div id="fs" hidden><div id="fslab" hidden></div><div id="fsth">↕</div></div>
 <div id="toast" hidden></div>
 <script src="lib/pdf.min.js"></script>
-<script src="lib/pdf.worker.min.js"></script>
 <script src="lib/mammoth.browser.min.js"></script>
 <script src="lib/jszip.min.js"></script>
 <script src="lib/docx-preview.min.js"></script>
@@ -153,7 +152,7 @@ const cur=()=>mode==='pdf'?zoom:docZoom;
 const showErr=e=>say(e&&e.name==='PasswordException'?'This PDF is password protected.':'Could not open this file: '+((e&&e.message)||e));
 function say(t){msg.hidden=false;msg.textContent=t;}
 function showInfo(){info.textContent=Math.round(cur()*100)+'%';}
-function reset(){token++;visibleSet.clear();queue.length=0;pagesEl.innerHTML='';pagesEl.style.transform='';docEl.hidden=true;docEl.innerHTML='';docEl.className='';docEl.style.fontSize='';docEl.style.transform='';wrapEl=null;msg.hidden=true;msg.textContent='';dropEl.hidden=true;libEl.hidden=true;tools.style.display='none';sbar.style.display='none';$('panel').hidden=true;document.body.classList.remove('pdf');pdf=null;mode='';zoom=1;docZoom=1;pgs=[];texts=null;matches=[];mi=-1;query='';$('sq').value='';$('sc').textContent='';curFile=null;curDocId=null;$('bshare').hidden=true;}
+function reset(){savePos();posReady=false;token++;visibleSet.clear();queue.length=0;pagesEl.innerHTML='';pagesEl.style.transform='';docEl.hidden=true;docEl.innerHTML='';docEl.className='';docEl.style.fontSize='';docEl.style.transform='';wrapEl=null;msg.hidden=true;msg.textContent='';dropEl.hidden=true;libEl.hidden=true;tools.style.display='none';sbar.style.display='none';$('panel').hidden=true;document.body.classList.remove('pdf');pdf=null;mode='';zoom=1;docZoom=1;pgs=[];texts=null;matches=[];mi=-1;query='';$('sq').value='';$('sc').textContent='';curFile=null;curDocId=null;$('bshare').hidden=true;}
 
 /* theme + night pages */
 function setTheme(d){document.documentElement.dataset.theme=d?'dark':'light';document.body.classList.toggle('night',d);try{localStorage.setItem('rd-theme',d?'d':'l');}catch(e){}}
@@ -165,7 +164,7 @@ const visibleSet=new Set(),queue=[];let active=0,pinching=false,baseW=800;
 const io=new IntersectionObserver(es=>es.forEach(en=>{const pg=en.target;
   if(en.isIntersecting){visibleSet.add(pg);want(pg);}
   else{visibleSet.delete(pg);if(pg._done&&!pg._busy&&!pg._queued&&!pinching){pg.textContent='';pg._done=false;pg._stale=false;pg._divs=null;}}
-}),{rootMargin:'1200px 0px'});
+}),{rootMargin:'2000px 0px'});
 function hl(pg){if(!pg._divs)return;pg._divs.forEach(d=>d.classList.toggle('hl',!!query&&d.textContent.toLowerCase().includes(query)));}
 function want(pg){if(pg._o&&(!pg._done||pg._stale)&&!pg._queued){pg._queued=true;queue.push(pg);pump();}}
 function pump(){
@@ -178,8 +177,13 @@ function pump(){
 }
 async function draw(pg){
   if(!pg._o)return;
+  if(!visibleSet.has(pg)){pg._done=false;return;}
   pg._busy=true;pg._done=true;pg._stale=false;
   try{
+    if(!pg._o.p){
+      const doc=pdf,p=await doc.getPage(pg._o.n);if(doc!==pdf)return;
+      const v=p.getViewport({scale:1});pg._o.p=p;pg._o.w0=v.width;pg._o.h0=v.height;layout(pg);
+    }
     for(let tries=0;tries<3;tries++){
       const z=zoom,p=pg._o.p,s=baseW/pg._o.w0*z,dpr=Math.min(window.devicePixelRatio||1,2);
       const vc=p.getViewport({scale:s});
@@ -192,7 +196,7 @@ async function draw(pg){
       await p.render({canvasContext:c.getContext('2d'),viewport:v}).promise;
       const divs=[];
       try{const tc=await p.getTextContent();await pdfjsLib.renderTextLayer({textContentSource:tc,container:tl,viewport:vc,textDivs:divs}).promise;}catch(e){}
-      old.forEach(e=>e.remove());c.style.visibility='';tl.style.visibility='';
+      old.forEach(e=>e.remove());pg._cw=c.width;c.style.visibility='';tl.style.visibility='';
       pg._divs=divs;hl(pg);
       if(z===zoom)break;
     }
@@ -202,17 +206,18 @@ async function draw(pg){
 function layout(pg){
   const s=baseW/pg._o.w0*zoom;
   pg.style.width=pg._o.w0*s+'px';pg.style.height=pg._o.h0*s+'px';
-  const t=pg.querySelector('.tl');if(t)t.style.visibility='hidden';
+  pg.querySelectorAll('.tl').forEach(t=>t.style.setProperty('--scale-factor',s));
 }
 async function buildPdf(){
   const my=++token;pagesEl.innerHTML='';pgs=[];visibleSet.clear();queue.length=0;showInfo();
   baseW=Math.min(document.documentElement.clientWidth-20,900);
+  const p1=await pdf.getPage(1);if(my!==token)return;
+  const v0=p1.getViewport({scale:1}),frag=document.createDocumentFragment();
   for(let i=1;i<=pdf.numPages;i++){
-    const p=await pdf.getPage(i);if(my!==token)return;
-    const v0=p.getViewport({scale:1});
-    const pg=document.createElement('div');pg.className='pg';pg._o={p,w0:v0.width,h0:v0.height};
-    layout(pg);pagesEl.appendChild(pg);pgs.push(pg);io.observe(pg);
+    const pg=document.createElement('div');pg.className='pg';pg._o={p:i===1?p1:null,n:i,w0:v0.width,h0:v0.height};
+    layout(pg);frag.appendChild(pg);pgs.push(pg);
   }
+  pagesEl.appendChild(frag);pgs.forEach(pg=>io.observe(pg));
 }
 
 /* page navigation + resume */
@@ -220,11 +225,20 @@ function goPage(n){n=Math.max(1,Math.min(pgs.length,n|0));const p=pgs[n-1];if(!p
 function updatePFloat(){$('fslab').textContent=curPage+' / '+(pdf?pdf.numPages:0);}
 function track(){
   if(mode!=='pdf'||!pgs.length)return;
-  const y=$('hdr').offsetHeight+30;let c=pgs.length;
-  for(let i=0;i<pgs.length;i++){if(pgs[i].getBoundingClientRect().bottom>y){c=i+1;break;}}
-  if(c!==curPage){curPage=c;updatePFloat();
-    clearTimeout(saveT);saveT=setTimeout(()=>{try{localStorage.setItem('rd:'+fkey,JSON.stringify({p:curPage,z:zoom}));}catch(e){}},500);}
+  const y=$('hdr').offsetHeight+30;let lo=0,hi=pgs.length-1;
+  while(lo<hi){const m=(lo+hi)>>1;if(pgs[m].getBoundingClientRect().bottom>y)hi=m;else lo=m+1;}
+  if(lo+1!==curPage){curPage=lo+1;updatePFloat();}
+  if(posReady){clearTimeout(saveT);saveT=setTimeout(savePos,300);}
 }
+let posReady=false;
+function savePos(){
+  clearTimeout(saveT);
+  if(!posReady||mode!=='pdf'||!pgs[curPage-1])return;
+  const r=pgs[curPage-1].getBoundingClientRect(),f=Math.max(0,Math.min(1,($('hdr').offsetHeight+8-r.top)/r.height));
+  try{localStorage.setItem('rd:'+fkey,JSON.stringify({p:curPage,z:zoom,f}));}catch(e){}
+}
+addEventListener('pagehide',savePos);
+document.addEventListener('visibilitychange',()=>{if(document.hidden)savePos();});
 let raf=0;addEventListener('scroll',()=>{if(raf)return;raf=requestAnimationFrame(()=>{raf=0;track();});},{passive:true});
 
 /* drag handle on the right edge: scrolls the whole list or document */
@@ -246,28 +260,38 @@ try{new ResizeObserver(fsUpdate).observe(document.body);}catch(e){}
 let wrapEl=null,wordBase=794,wordFit=1;
 function setWord(z){if(wrapEl)wrapEl.style.zoom=wordFit*z;}
 function applyZoom(nz,cx,cy){
-  nz=Math.min(MAX,Math.max(MIN,nz));
+  nz=Math.min(MAX,Math.max(mode==='doc'?MIN:1,nz));if(mode!=='doc'&&nz<1.1)nz=1;
   if(mode==='pdf'){
     pagesEl.style.transform='';
     if(!pgs.length||Math.abs(nz/zoom-1)<.01)return;
     let a=pgs[pgs.length-1];
     for(const g of pgs){if(g.getBoundingClientRect().bottom>cy){a=g;break;}}
     const r0=a.getBoundingClientRect(),fx=(cx-r0.left)/r0.width,fy=(cy-r0.top)/r0.height;
-    zoom=nz;pgs.forEach(g=>{if(g._done)g._stale=true;layout(g);});showInfo();
+    zoom=nz;const dpr=Math.min(window.devicePixelRatio||1,2);
+    pgs.forEach(g=>{layout(g);if(g._done&&g._cw<Math.min(baseW*zoom*dpr,Math.sqrt(7e6*g._o.w0/g._o.h0))*.9)g._stale=true;});showInfo();
     const r1=a.getBoundingClientRect();
     window.scrollBy(r1.left+fx*r1.width-cx,r1.top+fy*r1.height-cy);
-    track();visibleSet.forEach(want);
-    clearTimeout(saveT);saveT=setTimeout(()=>{try{localStorage.setItem('rd:'+fkey,JSON.stringify({p:curPage,z:zoom}));}catch(e){}},500);
+    if(nz===1)window.scrollTo(0,scrollY);
+    track();clearTimeout(sharpT);sharpT=setTimeout(()=>visibleSet.forEach(want),250);
   }else if(mode==='word'){
     docEl.style.transform='';
     if(Math.abs(nz/docZoom-1)<.01)return;
     const r0=docEl.getBoundingClientRect(),fx=cx-r0.left,fy=cy-r0.top,rr=nz/docZoom;
     docZoom=nz;setWord(nz);showInfo();
     const r1=docEl.getBoundingClientRect();
-    window.scrollBy(r1.left+fx*rr-cx,r1.top+fy*rr-cy);
+    window.scrollBy(r1.left+fx*rr-cx,r1.top+fy*rr-cy);if(nz===1)window.scrollTo(0,scrollY);
   }else if(mode==='doc'){docZoom=nz;docEl.style.fontSize=16*nz+'px';showInfo();}
 }
-let pz=null;
+let pz=null,sharpT=0,animT=0;
+/* animated zoom for double tap */
+function smoothZoom(nz,x,y){
+  const el=mode==='pdf'?pagesEl:mode==='word'?docEl:null;
+  if(!el){applyZoom(nz,x,y);return;}
+  if(animT)return;
+  const r=el.getBoundingClientRect();el.style.transformOrigin=(x-r.left)+'px '+(y-r.top)+'px';
+  el.style.transition='transform .2s ease-out';el.style.transform='scale('+(nz/cur())+')';
+  const my=token;animT=setTimeout(()=>{animT=0;el.style.transition='';if(my===token)applyZoom(nz,x,y);else el.style.transform='';},210);
+}
 const dist=t=>Math.hypot(t[0].clientX-t[1].clientX,t[0].clientY-t[1].clientY);
 document.addEventListener('touchstart',e=>{
   if(e.touches.length===2&&(mode==='pdf'||mode==='word'||mode==='doc')){
@@ -279,7 +303,7 @@ document.addEventListener('touchstart',e=>{
 },{passive:true});
 document.addEventListener('touchmove',e=>{
   if(!pz||e.touches.length!==2)return;e.preventDefault();
-  pz.t=Math.min(MAX,Math.max(MIN,pz.z*dist(e.touches)/pz.d));
+  pz.t=Math.min(MAX,Math.max(mode==='doc'?MIN:1,pz.z*dist(e.touches)/pz.d));
   if(mode==='pdf')pagesEl.style.transform='scale('+(pz.t/pz.z)+')';
   else if(mode==='word')docEl.style.transform='scale('+(pz.t/pz.z)+')';
   else{docZoom=pz.t;docEl.style.fontSize=16*pz.t+'px';}
@@ -304,7 +328,7 @@ document.addEventListener('touchend',e=>{
   if(now-dtTime<350&&Math.hypot(dx,dy)<40){
     dtTime=0;
     try{window.getSelection().removeAllRanges();}catch(ex){}
-    applyZoom(cur()>1.15?1:1.5,t.clientX,t.clientY);
+    smoothZoom(cur()>1.15?1:2,t.clientX,t.clientY);
   }else{dtTime=now;dtX=t.clientX;dtY=t.clientY;}
 });
 
@@ -364,11 +388,13 @@ async function openPdf(file,pw){
   try{pdf=await pdfjsLib.getDocument({data:await file.arrayBuffer(),password:pw}).promise;}
   catch(e){if(e&&e.name==='PasswordException'){askPw(file,e.code===2);return;}throw e;}
   let sv=null;try{sv=JSON.parse(localStorage.getItem('rd:'+fkey)||'null');}catch(e){}
-  if(sv&&sv.z)zoom=Math.min(MAX,Math.max(MIN,sv.z));
+  if(sv&&sv.z)zoom=Math.min(MAX,Math.max(1,sv.z));
   msg.hidden=true;mode='pdf';document.body.classList.add('pdf');tools.style.display='flex';
-  curPage=1;updatePFloat();
-  await buildPdf();
-  if(sv&&sv.p>1){goPage(sv.p);}track();
+  curPage=1;updatePFloat();$('hsp').style.height=$('hdr').offsetHeight+'px';
+  const my=token+1;await buildPdf();if(my!==token)return;
+  window.scrollTo(0,0);
+  if(sv&&sv.p){goPage(sv.p);if(sv.f&&pgs[sv.p-1])window.scrollBy(0,sv.f*pgs[sv.p-1].offsetHeight);}
+  posReady=true;track();
 }
 async function openWord(file){
   const buf=await file.arrayBuffer();
