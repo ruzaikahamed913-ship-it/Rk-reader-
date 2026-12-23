@@ -63,6 +63,7 @@ public class MainActivity extends BridgeActivity {
     @JavascriptInterface public void fileOp(final String mode, final String pathsJson, final String dest) {
       new Thread(() -> runFileOp(mode, pathsJson, dest)).start();
     }
+    @JavascriptInterface public void shareMany(final String pathsJson) { new Thread(() -> sharePaths(pathsJson)).start(); }
     @JavascriptInterface public void shareDoc(final int id) { runOnUiThread(() -> shareExisting(id)); }
     @JavascriptInterface public void shareBegin(final String token, final String name) { shareStart(token, name); }
     @JavascriptInterface public void shareChunk(final String token, final String base64) { shareWrite(token, base64); }
@@ -235,7 +236,7 @@ public class MainActivity extends BridgeActivity {
   }
 
   private String sanitize(String name) {
-    String n = name.replaceAll("[^A-Za-z0-9._\\- ]", "_");
+    String n = name.replaceAll("[/\\\\:*?\"<>|]", "_");
     return n.isEmpty() ? "document" : n;
   }
 
@@ -248,6 +249,34 @@ public class MainActivity extends BridgeActivity {
       send.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
       startActivity(Intent.createChooser(send, "Share"));
     } catch (Exception e) { }
+  }
+
+  private void sharePaths(String pathsJson) {
+    try {
+      ArrayList<Uri> uris = new ArrayList<>();
+      String mime = null;
+      int i = 0;
+      for (String p : parsePaths(pathsJson)) {
+        File src = new File(p);
+        File dir = new File(getCacheDir(), "share/" + (i++));
+        dir.mkdirs();
+        File out = new File(dir, sanitize(src.getName()));
+        Files.copy(src.toPath(), out.toPath(), StandardCopyOption.REPLACE_EXISTING);
+        uris.add(FileProvider.getUriForFile(this, getPackageName() + ".fileprovider", out));
+        String m = mimeFor(src.getName());
+        mime = mime == null || mime.equals(m) ? m : "*/*";
+      }
+      if (uris.isEmpty()) return;
+      final Intent send = new Intent(uris.size() == 1 ? Intent.ACTION_SEND : Intent.ACTION_SEND_MULTIPLE);
+      send.setType(mime);
+      if (uris.size() == 1) send.putExtra(Intent.EXTRA_STREAM, uris.get(0));
+      else send.putParcelableArrayListExtra(Intent.EXTRA_STREAM, uris);
+      android.content.ClipData clip = android.content.ClipData.newRawUri("", uris.get(0));
+      for (int k = 1; k < uris.size(); k++) clip.addItem(new android.content.ClipData.Item(uris.get(k)));
+      send.setClipData(clip);
+      send.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
+      runOnUiThread(() -> startActivity(Intent.createChooser(send, "Share")));
+    } catch (Exception e) { push("window.toast&&window.toast('Could not share')"); }
   }
 
   private void shareExisting(int id) {

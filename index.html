@@ -89,10 +89,9 @@ main{padding:14px 10px 40px}
 .pbar{display:flex;gap:8px;padding:10px 10px calc(10px + env(safe-area-inset-bottom,0px));background:var(--bar);border-top:1px solid var(--bd)}
 .pbar button:disabled{opacity:.4}
 #toast{position:fixed;left:50%;bottom:calc(30px + env(safe-area-inset-bottom,0px));transform:translateX(-50%);background:#222;color:#fff;padding:10px 16px;border-radius:20px;font-size:14px;z-index:50;max-width:90%}
-#pfloat{position:fixed;right:14px;bottom:calc(86px + env(safe-area-inset-bottom,0px));z-index:6;flex-direction:column;align-items:center;gap:8px}
-body.pdf #pfloat{display:flex}
-#pfnum{background:#000a;color:#fff;font-size:12px;padding:4px 11px;border-radius:12px;white-space:nowrap}
-.pfbtn{width:46px;height:46px;border-radius:50%;background:var(--bar);border:1px solid var(--bd);color:var(--fg);font-size:19px;line-height:1;display:flex;align-items:center;justify-content:center;padding:0;box-shadow:0 2px 6px rgba(0,0,0,.3)}
+#fs{position:fixed;right:0;width:0;z-index:6}
+#fsth{position:absolute;right:0;width:36px;height:60px;border-radius:30px 0 0 30px;background:var(--acc);color:#fff;font-size:22px;display:flex;align-items:center;justify-content:center;touch-action:none;user-select:none;-webkit-user-select:none;box-shadow:0 2px 6px rgba(0,0,0,.35)}
+#fslab{position:absolute;right:46px;background:#000c;color:#fff;font-size:14px;padding:6px 12px;border-radius:14px;white-space:nowrap}
 #bshare{font-size:16px}
 </style>
 </head>
@@ -128,14 +127,14 @@ body.pdf #pfloat{display:flex}
   <div id="pages"></div><div id="doc" hidden></div><div id="msg" hidden></div>
 </main>
 <div id="panel" hidden><div class="sheet"><div class="ph"><b>Contents</b><button id="pc">✕</button></div><div id="pl"></div></div></div>
-<div id="abar" hidden><button id="acl">✕</button><span id="acount"></span><button id="acopy">Copy</button><button id="amove">Move</button><button id="adel">Delete</button></div>
+<div id="abar" hidden><button id="acl">✕</button><span id="acount"></span><button id="ashare">Share</button><button id="adel">Delete</button></div>
 <div id="dlg" hidden><div class="dbox"><div id="dtitle"></div><div id="dtext"></div><input id="dinp" class="t" hidden><div id="dbtn"></div></div></div>
 <div id="pick" hidden>
   <div class="phd"><button id="pup">←</button><div id="ppath"></div></div>
   <div id="plist"></div>
   <div class="pbar"><button id="pnew">+ New folder</button><button id="pcan">Cancel</button><button id="pgo" class="go">Copy here</button></div>
 </div>
-<div id="pfloat" class="pdfonly"><div id="pfnum"></div><button class="pfbtn" id="pfup">⌃</button><button class="pfbtn" id="pfdn">⌄</button></div>
+<div id="fs" hidden><div id="fslab" hidden></div><div id="fsth">↕</div></div>
 <div id="toast" hidden></div>
 <script src="lib/pdf.min.js"></script>
 <script src="lib/pdf.worker.min.js"></script>
@@ -218,7 +217,7 @@ async function buildPdf(){
 
 /* page navigation + resume */
 function goPage(n){n=Math.max(1,Math.min(pgs.length,n|0));const p=pgs[n-1];if(!p)return;window.scrollTo(scrollX,p.getBoundingClientRect().top+scrollY-$('hdr').offsetHeight-8);}
-function updatePFloat(){$('pfnum').textContent=curPage+' / '+(pdf?pdf.numPages:0);}
+function updatePFloat(){$('fslab').textContent=curPage+' / '+(pdf?pdf.numPages:0);}
 function track(){
   if(mode!=='pdf'||!pgs.length)return;
   const y=$('hdr').offsetHeight+30;let c=pgs.length;
@@ -227,7 +226,21 @@ function track(){
     clearTimeout(saveT);saveT=setTimeout(()=>{try{localStorage.setItem('rd:'+fkey,JSON.stringify({p:curPage,z:zoom}));}catch(e){}},500);}
 }
 let raf=0;addEventListener('scroll',()=>{if(raf)return;raf=requestAnimationFrame(()=>{raf=0;track();});},{passive:true});
-$('pfup').onclick=()=>goPage(curPage-1);$('pfdn').onclick=()=>goPage(curPage+1);
+
+/* drag handle on the right edge: scrolls the whole list or document */
+let fsDrag=false,fsOff=0;
+const fsMax=()=>document.documentElement.scrollHeight-innerHeight;
+function fsUpdate(){
+  const fs=$('fs'),max=fsMax();fs.hidden=!fsDrag&&max<innerHeight*.5;if(fs.hidden)return;
+  const top=$('hdr').offsetHeight+8,span=innerHeight-top-80;fs.style.top=top+'px';
+  const y=Math.max(0,Math.min(1,scrollY/max))*span;
+  $('fsth').style.top=y+'px';$('fslab').style.top=(y+14)+'px';
+}
+$('fsth').addEventListener('pointerdown',e=>{e.preventDefault();fsDrag=true;fsOff=e.clientY-$('fsth').getBoundingClientRect().top;$('fsth').setPointerCapture(e.pointerId);$('fslab').hidden=mode!=='pdf';});
+$('fsth').addEventListener('pointermove',e=>{if(!fsDrag)return;const top=parseFloat($('fs').style.top),span=innerHeight-top-80;window.scrollTo(scrollX,Math.max(0,Math.min(1,(e.clientY-fsOff-top)/span))*fsMax());});
+['pointerup','pointercancel'].forEach(t=>$('fsth').addEventListener(t,()=>{fsDrag=false;$('fslab').hidden=true;}));
+addEventListener('scroll',fsUpdate,{passive:true});addEventListener('resize',fsUpdate);
+try{new ResizeObserver(fsUpdate).observe(document.body);}catch(e){}
 
 /* zoom */
 let wrapEl=null,wordBase=794,wordFit=1;
@@ -410,7 +423,7 @@ $('f').addEventListener('change',e=>openFile(e.target.files[0]));
 document.addEventListener('drop',e=>openFile(e.dataTransfer.files[0]));
 
 /* ---------- document library (all PDF / Word files on the phone) ---------- */
-let lib=[],libReady=false,libPerm='',tab='files',ftype='all',curFolder=null,libScroll=0,docOpen=false,showLimit=300;
+let lib=[],libReady=false,libPerm='',tab='files',ftype='all',curFolder=null,libScroll=0,docOpen=false,showLimit=3000;
 const TYPES={all:['pdf','docx'],pdf:['pdf'],word:['docx'],text:['txt','md']};
 const mb=b=>b>=1e9?(b/1e9).toFixed(2)+' GB':b>=1e6?Math.round(b/1e6)+' MB':Math.max(1,Math.round(b/1e3))+' KB';
 const nat=(a,b)=>a.n.localeCompare(b.n,undefined,{numeric:true,sensitivity:'base'});
@@ -433,9 +446,9 @@ function renderLib(){
   const box=$('llist'),n=np();box.textContent='';sel.clear();updateBar();curRows=[];
   $('ltitle').textContent=tab==='folders'&&curFolder?folderName(curFolder):'Documents';
   const tabs=$('ltabs');tabs.textContent='';
-  [['files','Files'],['folders','Folders']].forEach(([k,l])=>tabs.append(mkChip(l,()=>{tab=k;curFolder=null;showLimit=300;renderLib();},tab===k)));
+  [['files','Files'],['folders','Folders']].forEach(([k,l])=>tabs.append(mkChip(l,()=>{tab=k;curFolder=null;showLimit=3000;renderLib();},tab===k)));
   const ty=$('ltype');ty.textContent='';
-  [['all','All'],['pdf','PDF'],['word','Word'],['text','Text']].forEach(([k,l])=>ty.append(mkChip(l,()=>{ftype=k;showLimit=300;renderLib();},ftype===k)));
+  [['all','All'],['pdf','PDF'],['word','Word'],['text','Text']].forEach(([k,l])=>ty.append(mkChip(l,()=>{ftype=k;showLimit=3000;renderLib();},ftype===k)));
   if(!n)return;
   if(libPerm){box.append(msgBox('To show all your PDF and Word files, please allow “All files access” for this app, then come back.',[['Allow access',()=>n.askAccess()]]));return;}
   if(!libReady){box.append(msgBox('Looking for documents…'));return;}
@@ -450,7 +463,7 @@ function renderLib(){
     [...m.keys()].sort((a,b)=>folderName(a).localeCompare(folderName(b),undefined,{sensitivity:'base'})).forEach(f=>{
       const r=el('div','fr'),tx=el('div','tx');
       tx.append(el('div','nm',folderName(f)),el('div','sb',m.get(f)+' file'+(m.get(f)>1?'s':'')));
-      r.append(el('div','ic','📁'),tx);bindRow(r,'d:'+f,{kind:'d',path:f,name:folderName(f)},()=>{curFolder=f;showLimit=300;window.scrollTo(0,0);renderLib();});box.append(r);
+      r.append(el('div','ic','📁'),tx);bindRow(r,'d:'+f,{kind:'d',path:f,name:folderName(f)},()=>{curFolder=f;showLimit=3000;window.scrollTo(0,0);renderLib();});box.append(r);
     });
     return;
   }
@@ -498,13 +511,13 @@ $('bshare').onclick=async()=>{
 };
 $('hback').onclick=()=>window.__back();
 $('lsearch').onclick=()=>{const q=$('lq');q.hidden=!q.hidden;if(q.hidden){q.value='';renderLib();}else q.focus();};
-$('lq').addEventListener('input',()=>{showLimit=300;renderLib();});
+$('lq').addEventListener('input',()=>{showLimit=3000;renderLib();});
 $('lrefresh').onclick=()=>{const n=np();if(n){libReady=false;libPerm='';renderLib();n.scan();}};
 
 /* ---------- select, copy, move, delete (also to SD card) ---------- */
 const sel=new Map();let curRows=[],busy=false,dlgCancel=null,pk=null,toastT=0;
 function toast(t){const e=$('toast');e.textContent=t;e.hidden=false;clearTimeout(toastT);toastT=setTimeout(()=>{e.hidden=true;},3200);}
-function updateBar(){const n=sel.size;$('abar').hidden=!n;$('acount').textContent=n+' selected';$('amove').hidden=false;}
+function updateBar(){const n=sel.size;$('abar').hidden=!n;$('acount').textContent=n+' selected';$('ashare').hidden=[...sel.values()].some(i=>i.kind==='d');}
 function toggleSel(key,item,r){if(sel.has(key)){sel.delete(key);r.classList.remove('sel');}else{sel.set(key,item);r.classList.add('sel');}updateBar();}
 function clearSel(){sel.clear();curRows.forEach(o=>o.el.classList.remove('sel'));updateBar();}
 function bindRow(r,key,item,open){
@@ -556,8 +569,7 @@ $('adel').onclick=async()=>{
   const r=await dlg('Delete',text,[['Cancel','no'],['Delete','yes']],{danger:true});
   if(r==='yes')runOp('delete',items.map(i=>i.path),'');
 };
-$('acopy').onclick=()=>pickDest('copy',[...sel.values()].map(i=>i.path));
-$('amove').onclick=()=>pickDest('move',[...sel.values()].map(i=>i.path));
+$('ashare').onclick=()=>{const n=np();if(n)n.shareMany(JSON.stringify([...sel.values()].map(i=>i.path)));};
 
 /* destination folder picker (phone storage, SD card, any folder) */
 function pickDest(mode,paths){
