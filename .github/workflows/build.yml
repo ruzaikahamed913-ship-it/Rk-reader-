@@ -1,0 +1,44 @@
+name: Build APK
+on:
+  push:
+  workflow_dispatch:
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+      - name: Install packages
+        run: npm install
+      - name: Arrange files
+        run: |
+          mkdir -p www/lib native
+          [ -f index.html ] && cp index.html www/ || true
+          [ -f MainActivity.java ] && cp MainActivity.java native/ || true
+          [ -f patch.py ] && cp patch.py native/ || true
+          cp node_modules/pdfjs-dist/build/pdf.min.js www/lib/
+          cp node_modules/pdfjs-dist/build/pdf.worker.min.js www/lib/
+          cp node_modules/mammoth/mammoth.browser.min.js www/lib/
+          cp node_modules/jszip/dist/jszip.min.js www/lib/
+          cp node_modules/docx-preview/dist/docx-preview.min.js www/lib/ || cp node_modules/docx-preview/dist/docx-preview.js www/lib/docx-preview.min.js
+      - name: Add Android project
+        run: npx cap add android
+      - name: Add reader support
+        run: python3 native/patch.py
+      - name: Sync
+        run: npx cap sync android
+      - name: Build APK
+        run: |
+          cd android
+          chmod +x gradlew
+          ./gradlew assembleDebug
+      - uses: actions/upload-artifact@v4
+        with:
+          name: reader-apk
+          path: android/app/build/outputs/apk/debug/app-debug.apk
