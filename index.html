@@ -34,7 +34,7 @@ main{padding:14px 10px 40px}
 #drop h1{color:var(--fg);font-size:22px;margin:0 0 8px}
 #drop.over{border-color:var(--acc)}
 #pages{display:flex;flex-direction:column;gap:12px;width:max-content;min-width:100%}
-.pg{position:relative;flex:none;margin:0 auto;background:#fff;box-shadow:0 1px 6px rgba(0,0,0,.25)}
+.pg{position:relative;flex:none;margin:0 auto;background:#fff;box-shadow:0 1px 6px rgba(0,0,0,.25);transition:width .15s ease-out,height .15s ease-out}
 .night .pg{background:#111}
 .pg canvas{position:absolute;left:0;top:0;width:100%;height:100%}
 .night .pg canvas{filter:invert(1) hue-rotate(180deg)}
@@ -282,16 +282,7 @@ function applyZoom(nz,cx,cy){
     window.scrollBy(r1.left+fx*rr-cx,r1.top+fy*rr-cy);if(nz===1)window.scrollTo(0,scrollY);
   }else if(mode==='doc'){docZoom=nz;docEl.style.fontSize=16*nz+'px';showInfo();}
 }
-let pz=null,sharpT=0,animT=0;
-/* animated zoom for double tap */
-function smoothZoom(nz,x,y){
-  const el=mode==='pdf'?pagesEl:mode==='word'?docEl:null;
-  if(!el){applyZoom(nz,x,y);return;}
-  if(animT)return;
-  const r=el.getBoundingClientRect();el.style.transformOrigin=(x-r.left)+'px '+(y-r.top)+'px';
-  el.style.transition='transform .2s ease-out';el.style.transform='scale('+(nz/cur())+')';
-  const my=token;animT=setTimeout(()=>{animT=0;el.style.transition='';if(my===token)applyZoom(nz,x,y);else el.style.transform='';},210);
-}
+let pz=null,sharpT=0;
 const dist=t=>Math.hypot(t[0].clientX-t[1].clientX,t[0].clientY-t[1].clientY);
 document.addEventListener('touchstart',e=>{
   if(e.touches.length===2&&(mode==='pdf'||mode==='word'||mode==='doc')){
@@ -328,7 +319,7 @@ document.addEventListener('touchend',e=>{
   if(now-dtTime<350&&Math.hypot(dx,dy)<40){
     dtTime=0;
     try{window.getSelection().removeAllRanges();}catch(ex){}
-    smoothZoom(cur()>1.15?1:2,t.clientX,t.clientY);
+    applyZoom(cur()>1.15?1:2.6,t.clientX,t.clientY);
   }else{dtTime=now;dtX=t.clientX;dtY=t.clientY;}
 });
 
